@@ -2,7 +2,6 @@
 import { createContext, useContext, useReducer, useEffect, useCallback } from 'react';
 import { DEFAULT_STATE } from '../lib/defaultState';
 import { saveToStorage, loadFromStorage } from '../lib/utils';
-import { supabase } from '../lib/supabase';
 
 const AppContext = createContext(null);
 
@@ -265,13 +264,14 @@ export function AppProvider({ children }) {
 
       // 2. Then try cloud for latest
       try {
-        const { data, error } = await supabase.from('cwa_settings').select('data').single();
-        if (data && data.data) {
-          dispatch({ type: 'LOAD_STATE', payload: deepMerge(DEFAULT_STATE, data.data) });
+        const res = await fetch('/api/state');
+        const json = await res.json();
+        if (json.data) {
+          dispatch({ type: 'LOAD_STATE', payload: deepMerge(DEFAULT_STATE, json.data) });
           console.log('☁ Cloud data loaded');
         }
       } catch (err) {
-        console.warn('Supabase not configured or table missing. Using local only.');
+        console.warn('Cloud sync unavailable. Using local only.');
       }
     }
     init();
@@ -288,11 +288,12 @@ export function AppProvider({ children }) {
 
     // Save to cloud
     try {
-      const { error } = await supabase
-        .from('cwa_settings')
-        .upsert({ id: 'global_state', data: state, updated_at: new Date() });
-      
-      if (error) throw error;
+      const res = await fetch('/api/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: state }),
+      });
+      if (!res.ok) throw new Error(await res.text());
       return true;
     } catch (err) {
       console.error('Cloud save error:', err);
@@ -302,13 +303,14 @@ export function AppProvider({ children }) {
 
   const refresh = useCallback(async () => {
     try {
-      const { data } = await supabase.from('cwa_settings').select('data').single();
-      if (data && data.data) {
-        dispatch({ type: 'REFRESH_DATA', payload: data.data });
+      const res = await fetch('/api/state');
+      const json = await res.json();
+      if (json.data) {
+        dispatch({ type: 'REFRESH_DATA', payload: json.data });
         return true;
       }
     } catch (err) {}
-    
+
     const local = loadFromStorage();
     if (local) {
       dispatch({ type: 'REFRESH_DATA', payload: local });
